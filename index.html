@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PulseGuard EMS — Ambulance &amp; ER Telemetry</title>
+  <title>PulseGuard EMS — Ambulance & ER Telemetry</title>
   <style>
     :root {
       --bg: #070d16;
@@ -85,11 +85,11 @@
       color: var(--spo2);
     }
 
-    button {
+    select, button {
       border: 1px solid var(--border);
       background: var(--panel-2);
       color: var(--text);
-      padding: 8px 13px;
+      padding: 8px 12px;
       border-radius: 10px;
       font-size: 13px;
       font-weight: 600;
@@ -381,14 +381,19 @@
       <div class="brand-dot" id="pulseDot"></div>
       <div>
         <div class="brand-title">PulseGuard EMS</div>
-        <div class="brand-sub">Ambulance &amp; Emergency Room Vital Telemetry</div>
+        <div class="brand-sub">Ambulance & Emergency Room Vital Telemetry</div>
       </div>
     </div>
 
     <div class="toolbar">
       <span id="connStatus" class="status-pill">STANDBY</span>
-      <button class="btn-bt" onclick="connectBluetooth()">Connect Bluetooth</button>
-      <button class="btn-primary" onclick="startMeasurement()">Start ECG &amp; Monitor</button>
+      <select id="baudSelect" title="HC-05 / UART Baud Rate">
+        <option value="9600" selected>9600 bps</option>
+        <option value="38400">38400 bps</option>
+        <option value="115200">115200 bps</option>
+      </select>
+      <button class="btn-bt" onclick="connectBluetooth()">Select HC-05 (COM)</button>
+      <button class="btn-primary" onclick="startMeasurement()">Start ECG & Monitor</button>
       <button class="btn-ws" onclick="connectWebSocket()">Connect Controller (WS)</button>
       <button onclick="cycleScenario()">Switch Case Scenario</button>
       <button class="btn-danger" onclick="stopMeasurement()">Stop</button>
@@ -440,7 +445,7 @@
 
       <div class="card">
         <div class="card-header">
-          <span class="card-title">Controller Triage &amp; Clinical Directive</span>
+          <span class="card-title">Controller Triage & Clinical Directive</span>
           <span id="triageBadge" class="tag tag-ok">AWAITING STREAM</span>
         </div>
 
@@ -462,7 +467,7 @@
         </div>
 
         <div id="controllerRawBox" class="raw-msg">
-          <strong>Controller Message:</strong> Waiting for Bluetooth controller telemetry packet...
+          <strong>Controller Message:</strong> Pair HC-05 on laptop, click <strong>Select HC-05 (COM)</strong>, and choose the HC-05 COM port.
         </div>
       </div>
     </section>
@@ -470,7 +475,7 @@
     <aside class="report-panel">
       <div class="report-top">
         <div>
-          <div class="report-title">Live Case Report &amp; Trend</div>
+          <div class="report-title">Live Case Report & Trend</div>
           <div id="reportMeta" class="report-sub">Starts automatically when ECG measurement begins</div>
         </div>
         <button onclick="clearReport()">Clear</button>
@@ -478,7 +483,7 @@
 
       <div id="reportBody" class="report-body">
         <div id="reportEmpty" class="empty-state">
-          Click <strong>Connect Bluetooth</strong> or <strong>Start ECG &amp; Monitor</strong> to generate the live case report and waveform snapshot.
+          Click <strong>Select HC-05 (COM)</strong> or <strong>Start ECG & Monitor</strong> to generate the live case report and waveform snapshot.
         </div>
 
         <div id="reportContent" style="display:none; flex-direction:column; gap:12px;">
@@ -490,7 +495,7 @@
           </div>
 
           <div>
-            <div class="info-label">Chronological Telemetry &amp; Controller Log</div>
+            <div class="info-label">Chronological Telemetry & Controller Log</div>
             <div id="reportLogList" class="log-list"></div>
           </div>
         </div>
@@ -508,6 +513,9 @@
     let ecgBuffer = new Array(240).fill(2048);
     let simTimer = null;
     let ws = null;
+    let serialPort = null;
+    let serialReader = null;
+    let serialKeepReading = false;
     let btDevice = null;
     let btChar = null;
     let btLineBuffer = "";
@@ -693,21 +701,52 @@
     }
 
     async function connectBluetooth() {
-      if (!navigator.bluetooth) {
-        alert("Web Bluetooth is not supported in this browser/OS. Use Chrome/Edge on Android or PC with a BLE module.");
-        return;
-      }
-
-      stopMeasurement(false);
-      document.getElementById("connStatus").textContent = "SCANNING BT...";
+      await stopMeasurement(false);
+      document.getElementById("connStatus").textContent = "SELECTING HC-05 PORT...";
 
       try {
-        // Accepts all BLE devices so HM-10 / JDY-23 / custom GATT modules appear in picker
+        if ("serial" in navigator) {
+          const baudRate = Number(document.getElementById("baudSelect").value) || 9600;
+          serialPort = await navigator.serial.requestPort();
+          await serialPort.open({ baudRate });
+
+          serialKeepReading = true;
+          btLineBuffer = "";
+          isMeasuring = true;
+          document.getElementById("connStatus").textContent = `HC-05 ONLINE (${baudRate})`;
+
+          const decoder = new TextDecoder("utf-8");
+          while (serialPort.readable && serialKeepReading) {
+            serialReader = serialPort.readable.getReader();
+            try {
+              while (true) {
+                const { value, done } = await serialReader.read();
+                if (done) break;
+                if (value) {
+                  btLineBuffer += decoder.decode(value, { stream: true });
+                  const parts = btLineBuffer.split("\n");
+                  btLineBuffer = parts.pop();
+                  for (const line of parts) {
+                    handleIncomingRawLine(line);
+                  }
+                }
+              }
+            } finally {
+              serialReader.releaseLock();
+            }
+          }
+          return;
+        }
+
+        if (!navigator.bluetooth) {
+          throw new Error("Web Serial is not supported in this browser. Use Chrome or Edge on your laptop.");
+        }
+
         btDevice = await navigator.bluetooth.requestDevice({
           acceptAllDevices: true,
           optionalServices: [
-            "0000ffe0-0000-1000-8000-00805f9b34fb", // Common HM-10 / JDY-23 / UART BLE service
-            "6e400001-b5a3-f393-e0a9-e50e24dcca9e"  // Nordic UART Service (NUS)
+            "0000ffe0-0000-1000-8000-00805f9b34fb",
+            "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
           ]
         });
 
@@ -752,9 +791,9 @@
         });
       } catch (error) {
         isMeasuring = false;
-        document.getElementById("connStatus").textContent = "BT ERROR";
+        document.getElementById("connStatus").textContent = "PORT ERROR";
         document.getElementById("controllerRawBox").innerHTML =
-          `<strong>Bluetooth Error:</strong> ${error.message}`;
+          `<strong>Connection Error:</strong> ${error.message}`;
       }
     }
 
@@ -855,11 +894,24 @@
       }
     }
 
-    function stopMeasurement(updateBadge = true) {
+    async function stopMeasurement(updateBadge = true) {
       if (simTimer) clearInterval(simTimer);
       simTimer = null;
       if (ws) ws.close();
       ws = null;
+
+      serialKeepReading = false;
+      try {
+        if (serialReader) {
+          await serialReader.cancel();
+          serialReader = null;
+        }
+        if (serialPort) {
+          await serialPort.close();
+          serialPort = null;
+        }
+      } catch (_) {}
+
       if (btDevice && btDevice.gatt && btDevice.gatt.connected) {
         btDevice.gatt.disconnect();
       }
@@ -867,6 +919,7 @@
       btChar = null;
       btLineBuffer = "";
       isMeasuring = false;
+
       if (updateBadge) {
         document.getElementById("connStatus").textContent = "STOPPED";
       }
