@@ -14,6 +14,7 @@
       --muted: #8fa4c2;
       --ecg: #10f981;
       --spo2: #38bdf8;
+      --bt: #a855f7;
       --warn: #f59e0b;
       --danger: #ef4444;
       --ok: #22c55e;
@@ -103,6 +104,12 @@
     .btn-primary {
       background: #16a34a;
       border-color: #22c55e;
+      color: #ffffff;
+    }
+
+    .btn-bt {
+      background: #7e22ce;
+      border-color: #a855f7;
       color: #ffffff;
     }
 
@@ -273,12 +280,12 @@
       padding: 10px 12px;
       border-radius: 10px;
       background: #060b14;
-      border-left: 4px solid var(--spo2);
+      border-left: 4px solid var(--bt);
       font-size: 13px;
       color: #cbd5e1;
+      word-break: break-word;
     }
 
-    /* Long side report frame */
     .report-panel {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -380,6 +387,7 @@
 
     <div class="toolbar">
       <span id="connStatus" class="status-pill">STANDBY</span>
+      <button class="btn-bt" onclick="connectBluetooth()">Connect Bluetooth</button>
       <button class="btn-primary" onclick="startMeasurement()">Start ECG &amp; Monitor</button>
       <button class="btn-ws" onclick="connectWebSocket()">Connect Controller (WS)</button>
       <button onclick="cycleScenario()">Switch Case Scenario</button>
@@ -390,7 +398,6 @@
   <main class="workspace">
     <section class="main-col">
       <div class="vitals-row">
-        <!-- ECG Card -->
         <div class="card">
           <div class="card-header">
             <span class="card-title">ECG Signal (AD8232)</span>
@@ -407,7 +414,6 @@
           </div>
         </div>
 
-        <!-- Blood Oxygen Card -->
         <div class="card">
           <div class="card-header">
             <span class="card-title">Blood Oxygen (MAX30102)</span>
@@ -424,7 +430,6 @@
         </div>
       </div>
 
-      <!-- Hospital ECG Waveform -->
       <div class="card">
         <div class="card-header">
           <span class="card-title">Hospital Lead II Waveform Monitor</span>
@@ -433,7 +438,6 @@
         <canvas id="ecgCanvas" class="monitor" width="900" height="240"></canvas>
       </div>
 
-      <!-- Controller Triage & Clinical Guidance -->
       <div class="card">
         <div class="card-header">
           <span class="card-title">Controller Triage &amp; Clinical Directive</span>
@@ -458,12 +462,11 @@
         </div>
 
         <div id="controllerRawBox" class="raw-msg">
-          <strong>Controller Message:</strong> Waiting for STM32 controller telemetry packet...
+          <strong>Controller Message:</strong> Waiting for Bluetooth controller telemetry packet...
         </div>
       </div>
     </section>
 
-    <!-- Long Side Report Frame -->
     <aside class="report-panel">
       <div class="report-top">
         <div>
@@ -475,7 +478,7 @@
 
       <div id="reportBody" class="report-body">
         <div id="reportEmpty" class="empty-state">
-          Click <strong>Start ECG &amp; Monitor</strong> to generate the live case report and waveform snapshot.
+          Click <strong>Connect Bluetooth</strong> or <strong>Start ECG &amp; Monitor</strong> to generate the live case report and waveform snapshot.
         </div>
 
         <div id="reportContent" style="display:none; flex-direction:column; gap:12px;">
@@ -505,6 +508,9 @@
     let ecgBuffer = new Array(240).fill(2048);
     let simTimer = null;
     let ws = null;
+    let btDevice = null;
+    let btChar = null;
+    let btLineBuffer = "";
     let isMeasuring = false;
     let phase = 0;
     let scenarioIndex = 0;
@@ -540,14 +546,13 @@
 
       ctx.strokeStyle = "rgba(30, 64, 105, 0.25)";
       ctx.lineWidth = 1;
-      const minor = 15;
-      for (let x = 0; x <= w; x += minor) {
+      for (let x = 0; x <= w; x += 15) {
         ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x, h);
         ctx.stroke();
       }
-      for (let y = 0; y <= h; y += minor) {
+      for (let y = 0; y <= h; y += 15) {
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(w, y);
@@ -556,14 +561,13 @@
 
       ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
       ctx.lineWidth = 1.2;
-      const major = 75;
-      for (let x = 0; x <= w; x += major) {
+      for (let x = 0; x <= w; x += 75) {
         ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x, h);
         ctx.stroke();
       }
-      for (let y = 0; y <= h; y += major) {
+      for (let y = 0; y <= h; y += 75) {
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(w, y);
@@ -591,13 +595,12 @@
     }
 
     function generateEcgSample(p, critical) {
-      // Realistic synthetic QRS complex
       const cycle = p % (Math.PI * 2);
       let val = 2048 + Math.sin(cycle) * 90;
-      if (cycle > 1.5 && cycle < 1.75) val -= critical ? 750 : 420;      // Q dip
-      if (cycle >= 1.75 && cycle < 2.05) val += critical ? 1750 : 1350;  // R spike
-      if (cycle >= 2.05 && cycle < 2.35) val -= critical ? 900 : 520;   // S dip
-      if (cycle > 3.2 && cycle < 4.0) val += Math.sin((cycle - 3.2) * Math.PI) * (critical ? 480 : 260); // T wave
+      if (cycle > 1.5 && cycle < 1.75) val -= critical ? 750 : 420;
+      if (cycle >= 1.75 && cycle < 2.05) val += critical ? 1750 : 1350;
+      if (cycle >= 2.05 && cycle < 2.35) val -= critical ? 900 : 520;
+      if (cycle > 3.2 && cycle < 4.0) val += Math.sin((cycle - 3.2) * Math.PI) * (critical ? 480 : 260);
       val += (Math.random() - 0.5) * (critical ? 140 : 45);
       return Math.max(0, Math.min(ECG_MAX, Math.round(val)));
     }
@@ -606,8 +609,8 @@
       const sc = scenarios[scenarioIndex];
       const ecg = Number(data.ecg ?? 2048);
       const ecgPercent = ((ecg / ECG_MAX) * 100).toFixed(1);
-      const spo2 = Number(data.spo2 ?? 98);
-      const hr = Number(data.hr ?? 76);
+      const spo2 = Number(data.spo2 ?? data.SpO2 ?? 98);
+      const hr = Number(data.hr ?? data.bpm ?? 76);
       const ir = Number(data.ir ?? 96000);
       const leadsOff = Boolean(data.leadsOff);
 
@@ -644,10 +647,10 @@
         spo2Tag.className = "tag tag-ok";
       }
 
-      const orText = data.orNeeded || sc.orNeeded;
-      const erText = data.erStay || sc.erStay;
-      const actText = data.actions || sc.actions;
-      const msgText = data.controllerMsg || sc.controllerMsg;
+      const orText = data.orNeeded || data.or || sc.orNeeded;
+      const erText = data.erStay || data.er || sc.erStay;
+      const actText = data.actions || data.action || sc.actions;
+      const msgText = data.controllerMsg || data.msg || data.message || sc.controllerMsg;
 
       document.getElementById("orDecision").textContent = orText;
       document.getElementById("erWindow").textContent = erText;
@@ -674,6 +677,84 @@
 
       if (isMeasuring) {
         updateSideReport(ecg, ecgPercent, spo2, hr, orText, erText, actText, waveColor);
+      }
+    }
+
+    function handleIncomingRawLine(line) {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      try {
+        const payload = JSON.parse(trimmed);
+        applyControllerData(payload);
+      } catch (err) {
+        document.getElementById("controllerRawBox").innerHTML =
+          `<strong>Controller Message:</strong> ${trimmed}`;
+      }
+    }
+
+    async function connectBluetooth() {
+      if (!navigator.bluetooth) {
+        alert("Web Bluetooth is not supported in this browser/OS. Use Chrome/Edge on Android or PC with a BLE module.");
+        return;
+      }
+
+      stopMeasurement(false);
+      document.getElementById("connStatus").textContent = "SCANNING BT...";
+
+      try {
+        // Accepts all BLE devices so HM-10 / JDY-23 / custom GATT modules appear in picker
+        btDevice = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: [
+            "0000ffe0-0000-1000-8000-00805f9b34fb", // Common HM-10 / JDY-23 / UART BLE service
+            "6e400001-b5a3-f393-e0a9-e50e24dcca9e"  // Nordic UART Service (NUS)
+          ]
+        });
+
+        btDevice.addEventListener("gattserverdisconnected", () => {
+          isMeasuring = false;
+          document.getElementById("connStatus").textContent = "BT DISCONNECTED";
+        });
+
+        const server = await btDevice.gatt.connect();
+        const services = await server.getPrimaryServices();
+
+        let targetChar = null;
+        for (const service of services) {
+          const chars = await service.getCharacteristics();
+          for (const c of chars) {
+            if (c.properties.notify || c.properties.indicate) {
+              targetChar = c;
+              break;
+            }
+          }
+          if (targetChar) break;
+        }
+
+        if (!targetChar) {
+          throw new Error("No notify/indicate Bluetooth characteristic found on device.");
+        }
+
+        btChar = targetChar;
+        btLineBuffer = "";
+        isMeasuring = true;
+        document.getElementById("connStatus").textContent = `BT CONNECTED (${btDevice.name || "BLE"})`;
+
+        await btChar.startNotifications();
+        btChar.addEventListener("characteristicvaluechanged", (event) => {
+          const decoder = new TextDecoder("utf-8");
+          btLineBuffer += decoder.decode(event.target.value, { stream: true });
+          const parts = btLineBuffer.split("\n");
+          btLineBuffer = parts.pop();
+          for (const line of parts) {
+            handleIncomingRawLine(line);
+          }
+        });
+      } catch (error) {
+        isMeasuring = false;
+        document.getElementById("connStatus").textContent = "BT ERROR";
+        document.getElementById("controllerRawBox").innerHTML =
+          `<strong>Bluetooth Error:</strong> ${error.message}`;
       }
     }
 
@@ -746,25 +827,19 @@
 
     function connectWebSocket() {
       stopMeasurement(false);
-      const url = prompt("Enter Controller WebSocket URL:", "ws://192.168.1.20:8765");
+      const url = prompt("Enter Controller WebSocket URL:", "wss://your-secure-server/ws");
       if (!url) return;
 
       ws = new WebSocket(url);
-      document.getElementById("connStatus").textContent = "CONNECTING...";
+      document.getElementById("connStatus").textContent = "CONNECTING WS...";
 
       ws.onopen = () => {
         isMeasuring = true;
-        document.getElementById("connStatus").textContent = "CONTROLLER ONLINE";
+        document.getElementById("connStatus").textContent = "WS ONLINE";
       };
 
       ws.onmessage = (event) => {
-        try {
-          const payload = JSON.parse(event.data);
-          applyControllerData(payload);
-        } catch (err) {
-          document.getElementById("controllerRawBox").innerHTML =
-            `<strong>Controller Message:</strong> ${event.data}`;
-        }
+        handleIncomingRawLine(event.data);
       };
 
       ws.onclose = () => {
@@ -785,6 +860,12 @@
       simTimer = null;
       if (ws) ws.close();
       ws = null;
+      if (btDevice && btDevice.gatt && btDevice.gatt.connected) {
+        btDevice.gatt.disconnect();
+      }
+      btDevice = null;
+      btChar = null;
+      btLineBuffer = "";
       isMeasuring = false;
       if (updateBadge) {
         document.getElementById("connStatus").textContent = "STOPPED";
