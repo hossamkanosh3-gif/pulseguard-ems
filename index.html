@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseGuard EMS — Ambulance &amp; ER Telemetry</title>
+  <style>
+    :root {
+      --bg: #070d16;
+      --panel: #0e1726;
+      --panel-2: #132033;
+      --border: #1e314d;
+      --text: #e6eef8;
+      --muted: #8fa4c2;
+      --ecg: #10f981;
+      --spo2: #38bdf8;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --ok: #22c55e;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--ecg);
+      box-shadow: 0 0 12px var(--ecg);
+    }
+
+    .brand-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .status-pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--spo2);
+    }
+
+    button {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+
+    button:hover {
+      filter: brightness(1.12);
+    }
+
+    .btn-primary {
+      background: #16a34a;
+      border-color: #22c55e;
+      color: #ffffff;
+    }
+
+    .btn-ws {
+      background: #1d4ed8;
+      border-color: #3b82f6;
+      color: #ffffff;
+    }
+
+    .btn-danger {
+      background: #991b1b;
+      border-color: #ef4444;
+      color: #ffffff;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.95fr);
+      gap: 16px;
+      padding: 16px 20px;
+      max-width: 1500px;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 1024px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .main-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .vitals-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    @media (max-width: 640px) {
+      .vitals-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+    }
+
+    .tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+
+    .tag-ok { color: var(--ok); border-color: rgba(34, 197, 94, 0.4); background: rgba(34, 197, 94, 0.1); }
+    .tag-warn { color: var(--warn); border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.1); }
+    .tag-crit { color: #fca5a5; border-color: rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.15); }
+
+    .metrics-line {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .big-num {
+      font-size: 32px;
+      font-weight: 800;
+      line-height: 1.1;
+    }
+
+    .pct-badge {
+      font-size: 18px;
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 8px;
+      background: rgba(16, 249, 129, 0.12);
+      color: var(--ecg);
+      border: 1px solid rgba(16, 249, 129, 0.3);
+    }
+
+    .pct-badge.spo2-pct {
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--spo2);
+      border-color: rgba(56, 189, 248, 0.3);
+    }
+
+    .meta-line {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    canvas.monitor {
+      width: 100%;
+      height: 220px;
+      border-radius: 12px;
+      border: 1px solid #172840;
+      background: #040911;
+      display: block;
+    }
+
+    .controller-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    @media (max-width: 720px) {
+      .controller-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .info-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    .info-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      font-weight: 700;
+    }
+
+    .info-val {
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.45;
+      color: var(--text);
+    }
+
+    .raw-msg {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #060b14;
+      border-left: 4px solid var(--spo2);
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+
+    /* Long side report frame */
+    .report-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      min-height: calc(100vh - 105px);
+      max-height: 1150px;
+    }
+
+    .report-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+
+    .report-title {
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .report-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .report-body {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding-right: 4px;
+    }
+
+    .report-summary {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    canvas.report-graph {
+      width: 100%;
+      height: 135px;
+      border-radius: 10px;
+      border: 1px solid #172840;
+      background: #040911;
+      display: block;
+    }
+
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .log-item {
+      background: #070e1a;
+      border: 1px solid #182942;
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .log-time {
+      color: var(--muted);
+      font-weight: 700;
+      margin-right: 6px;
+    }
+
+    .empty-state {
+      color: var(--muted);
+      font-size: 13px;
+      padding: 20px;
+      text-align: center;
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot" id="pulseDot"></div>
+      <div>
+        <div class="brand-title">PulseGuard EMS</div>
+        <div class="brand-sub">Ambulance &amp; Emergency Room Vital Telemetry</div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <span id="connStatus" class="status-pill">STANDBY</span>
+      <button class="btn-primary" onclick="startMeasurement()">Start ECG &amp; Monitor</button>
+      <button class="btn-ws" onclick="connectWebSocket()">Connect Controller (WS)</button>
+      <button onclick="cycleScenario()">Switch Case Scenario</button>
+      <button class="btn-danger" onclick="stopMeasurement()">Stop</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="main-col">
+      <div class="vitals-row">
+        <!-- ECG Card -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">ECG Signal (AD8232)</span>
+            <span id="ecgStatusTag" class="tag tag-ok">NORMAL</span>
+          </div>
+          <div class="metrics-line">
+            <span id="ecgRaw" class="big-num">0</span>
+            <span id="ecgPct" class="pct-badge">0.0%</span>
+          </div>
+          <div class="meta-line">
+            <span>HR: <strong id="hrVal">--</strong> BPM</span>
+            <span>Leads: <strong id="leadsVal">--</strong></span>
+            <span>Scale: 0–4095</span>
+          </div>
+        </div>
+
+        <!-- Blood Oxygen Card -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Blood Oxygen (MAX30102)</span>
+            <span id="spo2StatusTag" class="tag tag-ok">OPTIMAL</span>
+          </div>
+          <div class="metrics-line">
+            <span id="spo2Val" class="big-num">0%</span>
+            <span id="spo2Pct" class="pct-badge spo2-pct">SpO2</span>
+          </div>
+          <div class="meta-line">
+            <span>Pulse: <strong id="pulseVal">--</strong> BPM</span>
+            <span>IR Signal: <strong id="irVal">0</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hospital ECG Waveform -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Hospital Lead II Waveform Monitor</span>
+          <span class="meta-line"><span>Sweep: Real-Time</span><span>Unit: ADC / %</span></span>
+        </div>
+        <canvas id="ecgCanvas" class="monitor" width="900" height="240"></canvas>
+      </div>
+
+      <!-- Controller Triage & Clinical Guidance -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Controller Triage &amp; Clinical Directive</span>
+          <span id="triageBadge" class="tag tag-ok">AWAITING STREAM</span>
+        </div>
+
+        <div class="controller-grid">
+          <div class="info-box">
+            <div class="info-label">Operating Room (OR) Requirement</div>
+            <div id="orDecision" class="info-val">No OR admission indicated at current reading.</div>
+          </div>
+
+          <div class="info-box">
+            <div class="info-label">Estimated ER Stay Window</div>
+            <div id="erWindow" class="info-val">Standard ER observation (30–60 mins).</div>
+          </div>
+
+          <div class="info-box">
+            <div class="info-label">Recommended Actions</div>
+            <div id="actionPlan" class="info-val">Maintain SpO2 monitoring, keep airway clear, and prepare handoff notes.</div>
+          </div>
+        </div>
+
+        <div id="controllerRawBox" class="raw-msg">
+          <strong>Controller Message:</strong> Waiting for STM32 controller telemetry packet...
+        </div>
+      </div>
+    </section>
+
+    <!-- Long Side Report Frame -->
+    <aside class="report-panel">
+      <div class="report-top">
+        <div>
+          <div class="report-title">Live Case Report &amp; Trend</div>
+          <div id="reportMeta" class="report-sub">Starts automatically when ECG measurement begins</div>
+        </div>
+        <button onclick="clearReport()">Clear</button>
+      </div>
+
+      <div id="reportBody" class="report-body">
+        <div id="reportEmpty" class="empty-state">
+          Click <strong>Start ECG &amp; Monitor</strong> to generate the live case report and waveform snapshot.
+        </div>
+
+        <div id="reportContent" style="display:none; flex-direction:column; gap:12px;">
+          <div class="report-summary" id="reportSummaryBox"></div>
+
+          <div>
+            <div class="info-label">Captured ECG Graph Snapshot</div>
+            <canvas id="reportGraph" class="report-graph" width="520" height="150"></canvas>
+          </div>
+
+          <div>
+            <div class="info-label">Chronological Telemetry &amp; Controller Log</div>
+            <div id="reportLogList" class="log-list"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const ECG_MAX = 4095;
+    const ecgCanvas = document.getElementById("ecgCanvas");
+    const ecgCtx = ecgCanvas.getContext("2d");
+    const reportGraph = document.getElementById("reportGraph");
+    const repCtx = reportGraph.getContext("2d");
+
+    let ecgBuffer = new Array(240).fill(2048);
+    let simTimer = null;
+    let ws = null;
+    let isMeasuring = false;
+    let phase = 0;
+    let scenarioIndex = 0;
+    let lastLogTime = 0;
+
+    const scenarios = [
+      {
+        name: "Stable / Mild Observation",
+        orNeeded: "No — Operating Room not currently required.",
+        erStay: "Estimated ER stay: 45–60 minutes for routine stabilization.",
+        actions: "Continue continuous ECG and SpO2 tracking; verify lead contact; alert ER triage upon arrival.",
+        controllerMsg: "Controller Status: Vitals stable. No immediate surgical intervention flagged."
+      },
+      {
+        name: "Hypoxia / Moderate Distress",
+        orNeeded: "Possible — Prepare for urgent ER resuscitation & surgical consult if SpO2 drops further.",
+        erStay: "Estimated ER stay: 15–30 minutes before specialist transfer or OR evaluation.",
+        actions: "Administer supplemental oxygen per EMS protocol, place patient semi-Fowler, notify ER team early.",
+        controllerMsg: "Controller Alert: Oxygen saturation trending low. High-priority ER handoff advised."
+      },
+      {
+        name: "Critical Cardiac / OR Alert",
+        orNeeded: "Yes — Immediate Operating Room / Cath-Lab readiness recommended upon arrival.",
+        erStay: "Minimal ER stay: < 10 minutes (fast-track transfer to OR / critical care).",
+        actions: "Defibrillator standby, IV access secured, continuous rhythm logging, pre-notify surgical & ER team.",
+        controllerMsg: "Controller Critical Flag: Abnormal ECG waveform & acute profile. Prepare OR immediately."
+      }
+    ];
+
+    function drawHospitalGrid(ctx, w, h) {
+      ctx.fillStyle = "#040911";
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(30, 64, 105, 0.25)";
+      ctx.lineWidth = 1;
+      const minor = 15;
+      for (let x = 0; x <= w; x += minor) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= h; y += minor) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+      ctx.lineWidth = 1.2;
+      const major = 75;
+      for (let x = 0; x <= w; x += major) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= h; y += major) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+    }
+
+    function renderWaveform(ctx, w, h, buffer, strokeColor) {
+      drawHospitalGrid(ctx, w, h);
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 2.4;
+      ctx.shadowColor = strokeColor;
+      ctx.shadowBlur = 6;
+      ctx.beginPath();
+
+      for (let i = 0; i < buffer.length; i++) {
+        const norm = Math.max(0, Math.min(1, buffer[i] / ECG_MAX));
+        const x = (i / (buffer.length - 1)) * w;
+        const y = h - 14 - norm * (h - 28);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+
+    function generateEcgSample(p, critical) {
+      // Realistic synthetic QRS complex
+      const cycle = p % (Math.PI * 2);
+      let val = 2048 + Math.sin(cycle) * 90;
+      if (cycle > 1.5 && cycle < 1.75) val -= critical ? 750 : 420;      // Q dip
+      if (cycle >= 1.75 && cycle < 2.05) val += critical ? 1750 : 1350;  // R spike
+      if (cycle >= 2.05 && cycle < 2.35) val -= critical ? 900 : 520;   // S dip
+      if (cycle > 3.2 && cycle < 4.0) val += Math.sin((cycle - 3.2) * Math.PI) * (critical ? 480 : 260); // T wave
+      val += (Math.random() - 0.5) * (critical ? 140 : 45);
+      return Math.max(0, Math.min(ECG_MAX, Math.round(val)));
+    }
+
+    function applyControllerData(data) {
+      const sc = scenarios[scenarioIndex];
+      const ecg = Number(data.ecg ?? 2048);
+      const ecgPercent = ((ecg / ECG_MAX) * 100).toFixed(1);
+      const spo2 = Number(data.spo2 ?? 98);
+      const hr = Number(data.hr ?? 76);
+      const ir = Number(data.ir ?? 96000);
+      const leadsOff = Boolean(data.leadsOff);
+
+      document.getElementById("ecgRaw").textContent = ecg;
+      document.getElementById("ecgPct").textContent = `${ecgPercent}%`;
+      document.getElementById("hrVal").textContent = leadsOff ? "--" : hr;
+      document.getElementById("leadsVal").textContent = leadsOff ? "Leads Off" : "Connected";
+
+      document.getElementById("spo2Val").textContent = `${spo2}%`;
+      document.getElementById("pulseVal").textContent = hr || "--";
+      document.getElementById("irVal").textContent = ir;
+
+      const ecgTag = document.getElementById("ecgStatusTag");
+      if (leadsOff) {
+        ecgTag.textContent = "LEADS OFF";
+        ecgTag.className = "tag tag-warn";
+      } else if (scenarioIndex === 2) {
+        ecgTag.textContent = "CRITICAL";
+        ecgTag.className = "tag tag-crit";
+      } else {
+        ecgTag.textContent = "NORMAL";
+        ecgTag.className = "tag tag-ok";
+      }
+
+      const spo2Tag = document.getElementById("spo2StatusTag");
+      if (spo2 < 90) {
+        spo2Tag.textContent = "LOW SpO2";
+        spo2Tag.className = "tag tag-crit";
+      } else if (spo2 < 95) {
+        spo2Tag.textContent = "BORDERLINE";
+        spo2Tag.className = "tag tag-warn";
+      } else {
+        spo2Tag.textContent = "OPTIMAL";
+        spo2Tag.className = "tag tag-ok";
+      }
+
+      const orText = data.orNeeded || sc.orNeeded;
+      const erText = data.erStay || sc.erStay;
+      const actText = data.actions || sc.actions;
+      const msgText = data.controllerMsg || sc.controllerMsg;
+
+      document.getElementById("orDecision").textContent = orText;
+      document.getElementById("erWindow").textContent = erText;
+      document.getElementById("actionPlan").textContent = actText;
+      document.getElementById("controllerRawBox").innerHTML = `<strong>Controller Message:</strong> ${msgText}`;
+
+      const triageBadge = document.getElementById("triageBadge");
+      if (scenarioIndex === 2 || spo2 < 90) {
+        triageBadge.textContent = "HIGH PRIORITY";
+        triageBadge.className = "tag tag-crit";
+      } else if (scenarioIndex === 1 || spo2 < 95) {
+        triageBadge.textContent = "MODERATE";
+        triageBadge.className = "tag tag-warn";
+      } else {
+        triageBadge.textContent = "STABLE";
+        triageBadge.className = "tag tag-ok";
+      }
+
+      ecgBuffer.push(ecg);
+      if (ecgBuffer.length > 240) ecgBuffer.shift();
+
+      const waveColor = scenarioIndex === 2 ? "#fb7185" : "#10f981";
+      renderWaveform(ecgCanvas, ecgCanvas.width, ecgCanvas.height, ecgBuffer, waveColor);
+
+      if (isMeasuring) {
+        updateSideReport(ecg, ecgPercent, spo2, hr, orText, erText, actText, waveColor);
+      }
+    }
+
+    function updateSideReport(ecg, ecgPercent, spo2, hr, orText, erText, actText, waveColor) {
+      document.getElementById("reportEmpty").style.display = "none";
+      const content = document.getElementById("reportContent");
+      content.style.display = "flex";
+
+      const now = new Date();
+      const timeStr = now.toTimeString().split(" ")[0];
+      document.getElementById("reportMeta").textContent = `Active Case Report • Updated ${timeStr}`;
+
+      document.getElementById("reportSummaryBox").innerHTML = `
+        <div><strong>Scenario:</strong> ${scenarios[scenarioIndex].name}</div>
+        <div><strong>ECG:</strong> ${ecg} (${ecgPercent}%) | <strong>SpO2:</strong> ${spo2}% | <strong>HR:</strong> ${hr} BPM</div>
+        <div><strong>OR Requirement:</strong> ${orText}</div>
+        <div><strong>ER Stay:</strong> ${erText}</div>
+        <div><strong>Action Plan:</strong> ${actText}</div>
+      `;
+
+      renderWaveform(reportGraph, reportGraph.width, reportGraph.height, ecgBuffer, waveColor);
+
+      if (now.getTime() - lastLogTime >= 1500) {
+        lastLogTime = now.getTime();
+        const logList = document.getElementById("reportLogList");
+        const entry = document.createElement("div");
+        entry.className = "log-item";
+        entry.innerHTML = `<span class="log-time">[${timeStr}]</span>ECG ${ecg} (${ecgPercent}%), SpO2 ${spo2}%, HR ${hr} BPM — ${orText.split("—")[0].trim()}`;
+        logList.prepend(entry);
+        while (logList.children.length > 25) {
+          logList.removeChild(logList.lastChild);
+        }
+      }
+    }
+
+    function startMeasurement() {
+      stopMeasurement(false);
+      isMeasuring = true;
+      document.getElementById("connStatus").textContent = "LIVE SIMULATION";
+
+      simTimer = setInterval(() => {
+        phase += 0.22;
+        const sc = scenarios[scenarioIndex];
+        const isCrit = scenarioIndex === 2;
+        const ecg = generateEcgSample(phase, isCrit);
+        const spo2 = scenarioIndex === 0
+          ? Math.round(98 + Math.sin(phase * 0.3))
+          : scenarioIndex === 1
+          ? Math.round(92 + Math.sin(phase * 0.4) * 2)
+          : Math.round(87 + Math.sin(phase * 0.5) * 2);
+        const hr = scenarioIndex === 0
+          ? Math.round(74 + Math.sin(phase * 0.25) * 4)
+          : scenarioIndex === 1
+          ? Math.round(98 + Math.sin(phase * 0.35) * 6)
+          : Math.round(124 + Math.sin(phase * 0.45) * 10);
+
+        applyControllerData({
+          ecg,
+          spo2,
+          hr,
+          ir: 97500 + Math.round(Math.sin(phase) * 4000),
+          leadsOff: false,
+          orNeeded: sc.orNeeded,
+          erStay: sc.erStay,
+          actions: sc.actions,
+          controllerMsg: sc.controllerMsg
+        });
+      }, 60);
+    }
+
+    function connectWebSocket() {
+      stopMeasurement(false);
+      const url = prompt("Enter Controller WebSocket URL:", "ws://192.168.1.20:8765");
+      if (!url) return;
+
+      ws = new WebSocket(url);
+      document.getElementById("connStatus").textContent = "CONNECTING...";
+
+      ws.onopen = () => {
+        isMeasuring = true;
+        document.getElementById("connStatus").textContent = "CONTROLLER ONLINE";
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          applyControllerData(payload);
+        } catch (err) {
+          document.getElementById("controllerRawBox").innerHTML =
+            `<strong>Controller Message:</strong> ${event.data}`;
+        }
+      };
+
+      ws.onclose = () => {
+        isMeasuring = false;
+        document.getElementById("connStatus").textContent = "DISCONNECTED";
+      };
+    }
+
+    function cycleScenario() {
+      scenarioIndex = (scenarioIndex + 1) % scenarios.length;
+      if (!isMeasuring) {
+        startMeasurement();
+      }
+    }
+
+    function stopMeasurement(updateBadge = true) {
+      if (simTimer) clearInterval(simTimer);
+      simTimer = null;
+      if (ws) ws.close();
+      ws = null;
+      isMeasuring = false;
+      if (updateBadge) {
+        document.getElementById("connStatus").textContent = "STOPPED";
+      }
+    }
+
+    function clearReport() {
+      document.getElementById("reportLogList").innerHTML = "";
+      document.getElementById("reportContent").style.display = "none";
+      document.getElementById("reportEmpty").style.display = "block";
+    }
+
+    renderWaveform(ecgCanvas, ecgCanvas.width, ecgCanvas.height, ecgBuffer, "#10f981");
+  </script>
+</body>
+</html>
